@@ -10,6 +10,7 @@ import { AddressRoutes } from "../modules/address/address.route";
 import { requireTrustedOrigin } from "../middlewares/originGuard";
 import { OrderRoutes, AdminOrderRoutes } from "../modules/order/order.route";
 import { CouponRoutes, AdminCouponRoutes } from "../modules/coupon/coupon.route";
+import { AdminCustomerRoutes } from "../modules/customer/customer.route";
 
 const router = Router();
 router.use(requireTrustedOrigin);
@@ -26,5 +27,6 @@ router.use("/orders", OrderRoutes);
 router.use("/admin/orders", AdminOrderRoutes);
 router.use("/coupons", CouponRoutes);
 router.use("/admin/coupons", AdminCouponRoutes);
+router.use("/admin/customers", AdminCustomerRoutes);
 
 export default router;
