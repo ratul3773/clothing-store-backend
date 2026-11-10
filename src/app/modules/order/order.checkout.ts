@@ -27,7 +27,11 @@ import {
   lockOrderVariants,
   orderTransaction,
 } from "./order.repository";
-import { mapOrder, orderDetailInclude, adminOrderDetailInclude } from "./order.select";
+import {
+  mapOrder,
+  orderDetailInclude,
+  adminOrderDetailInclude,
+} from "./order.select";
 import type {
   CatalogLineInput,
   CheckoutInput,
@@ -41,6 +45,7 @@ import {
   componentSnapshotSchema,
   productSnapshotSchema,
 } from "./order.snapshot";
+import { resolveCheckoutCoupon } from "../coupon/coupon.service";
 
 const checkoutVariantSelect = (now: Date) =>
   ({
@@ -276,12 +281,103 @@ const activeCustomerWhere = {
   },
 };
 
+const loadSelectedCart = async (
+  tx: Prisma.TransactionClient,
+  owner: CartOwner,
+  input: CheckoutInput,
+) => {
+  if (
+    owner.kind === "guest" &&
+    !(await lockGuest(tx, owner.cartId, owner.tokenHash))
+  )
+    throw new ApiError(409, "Guest cart expired or changed");
+  const cart = await tx.cart.findFirst({
+    where: ownerWhere(owner),
+    select: { id: true, version: true },
+  });
+  if (!cart || cart.version !== input.version)
+    throw new ApiError(409, "Cart changed. Reload before ordering.");
+  const selectedItems = input.lines
+    .filter((line) => line.type === "VARIANT")
+    .map((line) => line.id);
+  const selectedCombos = input.lines
+    .filter((line) => line.type === "COMBO")
+    .map((line) => line.id);
+  const items = selectedItems.length
+    ? await tx.cartItem.findMany({
+        where: { cartId: cart.id, id: { in: selectedItems } },
+        select: { variantId: true, quantity: true },
+      })
+    : [];
+  const combos = selectedCombos.length
+    ? await tx.cartCombo.findMany({
+        where: { cartId: cart.id, id: { in: selectedCombos } },
+        select: {
+          comboId: true,
+          quantity: true,
+          selections: { select: { comboItemId: true, variantId: true } },
+        },
+      })
+    : [];
+  if (items.length + combos.length !== input.lines.length)
+    throw new ApiError(409, "Selected cart lines no longer exist");
+  return {
+    cart,
+    catalogLines: [
+      ...items.map((line) => ({ type: "VARIANT" as const, ...line })),
+      ...combos.map((line) => ({ type: "COMBO" as const, ...line })),
+    ],
+  };
+};
+
+const priceCheckout = async (
+  tx: Prisma.TransactionClient,
+  catalogLines: CatalogLineInput[],
+  destination: CheckoutInput["destination"],
+  customerId: string | null,
+  code?: string,
+  manual?: ManualOrderInput | null,
+) => {
+  const resolved = await resolveAddress(tx, destination, customerId);
+  const address = addressSnapshotSchema.parse({
+    ...resolved,
+    postalCode: resolved.postalCode ?? null,
+  });
+  const priced = await loadOrderLines(
+    tx,
+    catalogLines.map((line) => catalogLine.parse(line)),
+    new Date(),
+  );
+  if (code && (!customerId || manual))
+    throw new ApiError(
+      403,
+      "Only signed-in verified customers can apply coupons to website orders",
+    );
+  const coupon = code
+    ? await resolveCheckoutCoupon(tx, code, customerId!, priced.subtotal)
+    : null;
+  const totals = calculateOrderTotals(
+    priced.subtotal,
+    address.zone,
+    config.orders.delivery,
+    coupon?.appliedAmount ?? manual?.discount,
+    manual?.deliveryOverride,
+  );
+  return { ...priced, address, totals, coupon };
+};
+
 export const checkoutOrder = async (
   context: { owner: CartOwner } | { adminId: string },
   input: CheckoutInput | ManualOrderInput,
   key: string,
 ) => {
   const manual = "adminId" in context;
+  const code = "couponCode" in input ? input.couponCode : undefined;
+  if (code && (manual || context.owner.kind !== "user"))
+    throw new ApiError(
+      403,
+      "Only signed-in verified customers can apply coupons to website orders",
+    );
   const scope = manual
     ? `admin:${context.adminId}`
     : context.owner.kind === "user"
@@ -365,62 +461,24 @@ export const checkoutOrder = async (
       }
       catalogLines = draft.lines;
     } else {
-      const owner = context.owner;
-      if (
-        owner.kind === "guest" &&
-        !(await lockGuest(tx, owner.cartId, owner.tokenHash))
-      )
-        throw new ApiError(409, "Guest cart expired or changed");
-      cart = await tx.cart.findFirst({
-        where: ownerWhere(owner),
-        select: { id: true, version: true, customerId: true },
-      });
-      const checkout = input as CheckoutInput;
-      if (!cart || cart.version !== checkout.version)
-        throw new ApiError(409, "Cart changed. Reload before ordering.");
-      const items = selectedItems.length
-        ? await tx.cartItem.findMany({
-            where: { cartId: cart.id, id: { in: selectedItems } },
-            select: { variantId: true, quantity: true },
-          })
-        : [];
-      const combos = selectedCombos.length
-        ? await tx.cartCombo.findMany({
-            where: { cartId: cart.id, id: { in: selectedCombos } },
-            select: {
-              comboId: true,
-              quantity: true,
-              selections: { select: { comboItemId: true, variantId: true } },
-            },
-          })
-        : [];
-      if (items.length + combos.length !== checkout.lines.length)
-        throw new ApiError(409, "Selected cart lines no longer exist");
-      catalogLines = [
-        ...items.map((line) => ({ type: "VARIANT" as const, ...line })),
-        ...combos.map((line) => ({ type: "COMBO" as const, ...line })),
-      ];
+      const selected = await loadSelectedCart(
+        tx,
+        context.owner,
+        input as CheckoutInput,
+      );
+      cart = selected.cart;
+      catalogLines = selected.catalogLines;
     }
-    catalogLines = catalogLines.map((line) => catalogLine.parse(line));
-    const destination = await resolveAddress(tx, input.destination, customerId);
-    const address = addressSnapshotSchema.parse({
-      ...destination,
-      postalCode: destination.postalCode ?? null,
-    });
-    const now = new Date();
-    const { lines, demand, subtotal } = await loadOrderLines(
+    const draft = manual ? (input as ManualOrderInput) : null;
+    const { lines, demand, address, totals, coupon } = await priceCheckout(
       tx,
       catalogLines,
-      now,
+      input.destination,
+      customerId,
+      code,
+      draft,
     );
-    const draft = manual ? (input as ManualOrderInput) : null;
-    const totals = calculateOrderTotals(
-      subtotal,
-      address.zone,
-      config.orders.delivery,
-      draft?.discount,
-      draft?.deliveryOverride,
-    );
+    const now = new Date();
     if (
       !input.expected ||
       Object.entries(totals).some(
@@ -468,6 +526,7 @@ export const checkoutOrder = async (
         addressSnapshot: address,
         note: input.note ?? null,
         ...totals,
+        ...(coupon ? { couponSnapshot: coupon } : {}),
         expiresAt: confirmed
           ? null
           : new Date(now.getTime() + 24 * 60 * 60_000),
@@ -508,6 +567,15 @@ export const checkoutOrder = async (
       },
       include: manual ? adminOrderDetailInclude : orderDetailInclude,
     });
+    if (coupon)
+      await tx.couponRedemption.create({
+        data: {
+          couponId: coupon.id,
+          customerId: customerId!,
+          orderId: id,
+          status: "RESERVED",
+        },
+      });
     if (cart) {
       if (selectedItems.length)
         await tx.cartItem.deleteMany({

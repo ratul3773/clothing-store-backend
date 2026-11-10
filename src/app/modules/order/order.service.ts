@@ -1,6 +1,10 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { Prisma } from "../../../generated/prisma/client";
-import { ActorType, OrderStatus } from "../../../generated/prisma/enums";
+import {
+  ActorType,
+  CouponRedemptionStatus,
+  OrderStatus,
+} from "../../../generated/prisma/enums";
 import { Role } from "../../../generated/prisma/enums";
 import ApiError from "../../../errors/ApiError";
 import { prisma } from "../../../lib/prisma";
@@ -8,6 +12,7 @@ import { buildPaginationMeta, getPagination } from "../../../utils/pagination";
 import { hashCartToken, isCartToken } from "../cart/cart.cookie";
 import { addVariantDemand } from "../combo/combo.rules";
 import { checkoutOrder } from "./order.checkout";
+import { transitionCouponRedemption } from "../coupon/coupon.service";
 import { assertOrderTransition } from "./order.rules";
 import {
   changeOrderStock,
@@ -90,7 +95,8 @@ const getOrder = async (id: string, access: OrderAccess) =>
         id,
         ...(access.kind === "customer" ? customerWhere(access.userId) : {}),
       },
-      include: access.kind === "admin" ? adminOrderDetailInclude : orderDetailInclude,
+      include:
+        access.kind === "admin" ? adminOrderDetailInclude : orderDetailInclude,
     });
     if (!order) throw new ApiError(404, "Order not found");
     await authorize(tx, order, access);
@@ -239,6 +245,17 @@ const transitionLocked = async (
     }
   }
   const now = new Date();
+  if (
+    order.couponSnapshot &&
+    (status === OrderStatus.CONFIRMED || status === OrderStatus.CANCELLED)
+  )
+    await transitionCouponRedemption(
+      tx,
+      order.id,
+      status === OrderStatus.CONFIRMED
+        ? CouponRedemptionStatus.CONSUMED
+        : CouponRedemptionStatus.RELEASED,
+    );
   const event = {
     id: randomUUID(),
     createdAt: now,
@@ -260,7 +277,9 @@ const transitionLocked = async (
       status,
       version: { increment: 1 },
       expiresAt: null,
-      ...(status === OrderStatus.DELIVERED ? { paidAt: now, deliveredAt: now } : {}),
+      ...(status === OrderStatus.DELIVERED
+        ? { paidAt: now, deliveredAt: now }
+        : {}),
       history: { create: event },
     },
   });
@@ -285,7 +304,10 @@ const transitionLocked = async (
     {
       ...updated,
       lines,
-      history: [{ ...event, orderId: order.id, actor: actorUser ?? null }, ...order.history],
+      history: [
+        { ...event, orderId: order.id, actor: actorUser ?? null },
+        ...order.history,
+      ],
     },
     access.kind === "admin",
   );
@@ -303,14 +325,15 @@ const changeStatus = async (
         id,
         ...(access.kind === "customer" ? customerWhere(access.userId) : {}),
       },
-      include: access.kind === "admin" ? adminOrderDetailInclude : orderDetailInclude,
+      include:
+        access.kind === "admin" ? adminOrderDetailInclude : orderDetailInclude,
     });
     if (!order) throw new ApiError(404, "Order not found");
     const actorUser = await authorize(tx, order, access);
     if (
       access.kind !== "admin" &&
       access.kind !== "system" &&
-      input.status !== "CANCELLED"
+      input.status !== OrderStatus.CANCELLED
     )
       throw new ApiError(403, "Only admins can fulfill orders");
     if (order.version !== input.version)
@@ -362,6 +385,7 @@ const expirePendingOrders = async () => {
         where: { id: { in: ids.map((row) => row.id) } },
         select: {
           id: true,
+          couponSnapshot: true,
           lines: {
             select: {
               components: { select: { variantId: true, quantity: true } },
@@ -378,6 +402,8 @@ const expirePendingOrders = async () => {
         ),
       );
       for (const order of orders) {
+        if (order.couponSnapshot)
+          await transitionCouponRedemption(tx, order.id, "RELEASED");
         const demand = new Map<string, number>();
         addVariantDemand(
           demand,
