@@ -144,10 +144,19 @@ const update = async (id: string, input: UpdateCouponInput) =>
 const detail = async (id: string) => {
   const coupon = await prisma.coupon.findUnique({
     where: { id },
-    include: { assignments: {
-      select: { customerId: true, customer: { select: { user: { select: { name: true, email: true, phone: true } } } } },
-      orderBy: { customerId: "asc" },
-    } },
+    include: {
+      assignments: {
+        select: {
+          customerId: true,
+          customer: {
+            select: {
+              user: { select: { name: true, email: true, phone: true } },
+            },
+          },
+        },
+        orderBy: { customerId: "asc" },
+      },
+    },
   });
   if (!coupon) throw new ApiError(404, "Coupon not found");
   return coupon;
