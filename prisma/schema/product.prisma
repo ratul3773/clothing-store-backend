@@ -121,6 +121,7 @@ model Product {
   variants  Variant[]
   images    ProductImage[]
   offers    ProductOffer[]
+  wishlistItems WishlistItem[]
   createdBy User?          @relation("ProductCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   updatedBy User?          @relation("ProductUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 
