@@ -1,5 +1,6 @@
 import { Role } from "../generated/prisma/enums";
 import { CartOwner } from "../app/modules/cart/cart.interface";
+import { WishlistOwner } from "../app/modules/wishlist/wishlist.interface";
 
 declare global {
   namespace Express {
@@ -16,6 +17,7 @@ declare global {
       };
       validatedQuery?: unknown;
       cartOwner?: CartOwner;
+      wishlistOwner?: WishlistOwner;
     }
   }
 }

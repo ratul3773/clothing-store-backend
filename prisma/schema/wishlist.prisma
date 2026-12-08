@@ -1,0 +1,37 @@
+enum WishlistItemType {
+  PRODUCT
+  COMBO
+}
+
+model Wishlist {
+  id             String   @id @default(uuid())
+  customerId     String?  @unique
+  guestTokenHash String?  @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  customer Customer?      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  items    WishlistItem[]
+
+  @@index([updatedAt])
+  @@map("wishlists")
+}
+
+model WishlistItem {
+  id         String           @id @default(uuid())
+  wishlistId String
+  type       WishlistItemType
+  productId  String?
+  comboId    String?
+  createdAt  DateTime         @default(now())
+
+  wishlist Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  product  Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
+  combo    Combo?   @relation(fields: [comboId], references: [id], onDelete: Cascade)
+
+  @@unique([wishlistId, productId])
+  @@unique([wishlistId, comboId])
+  @@index([productId])
+  @@index([comboId])
+  @@map("wishlist_items")
+}
