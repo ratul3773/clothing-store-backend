@@ -1,14 +1,20 @@
 import { Prisma } from "../../../generated/prisma/client";
 
-type CatalogVariant = {
-  isActive: boolean;
-  product: { status: string; publishedAt: Date | null; categoryId: string };
+type CatalogProduct = {
+  status: string;
+  publishedAt: Date | null;
+  categoryId: string;
 };
 
+type CatalogVariant = { isActive: boolean; product: CatalogProduct };
+
+export const isProductPublic = (product: CatalogProduct, publicIds: ReadonlySet<string>, now: Date) =>
+  product.status === "ACTIVE" &&
+  product.publishedAt !== null && product.publishedAt <= now &&
+  publicIds.has(product.categoryId);
+
 export const isVariantPublic = (variant: CatalogVariant, publicIds: ReadonlySet<string>, now: Date) =>
-  variant.isActive && variant.product.status === "ACTIVE" &&
-  variant.product.publishedAt !== null && variant.product.publishedAt <= now &&
-  publicIds.has(variant.product.categoryId);
+  variant.isActive && isProductPublic(variant.product, publicIds, now);
 
 export type CategoryNode = {
   id: string;
