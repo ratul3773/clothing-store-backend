@@ -34,6 +34,7 @@ model Order {
   note               String?
   subtotal           Int
   discount           Int         @default(0)
+  couponSnapshot     Json?       @db.JsonB
   deliveryFee        Int
   total              Int
   paymentMethod      String      @default("COD")
@@ -51,6 +52,7 @@ model Order {
   createdBy User?    @relation("OrderCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   lines     OrderLine[]
   history   OrderHistory[]
+  couponRedemption CouponRedemption?
 
   @@unique([idempotencyScope, idempotencyKey])
   @@index([customerId, createdAt, id])

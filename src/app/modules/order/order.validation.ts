@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { normalizeBdPhone } from "../../../utils/phone";
 import { OrderSource, OrderStatus } from "../../../generated/prisma/enums";
+import { couponCode } from "../coupon/coupon.validation";
 import {
   CART_LINE_LIMIT,
   CART_QUANTITY_STORAGE_MAX,
@@ -70,6 +71,7 @@ const checkout = z
     destination,
     note: text(1000).optional(),
     expected,
+    couponCode: couponCode.optional(),
   })
   .strict();
 const manual = z
@@ -130,10 +132,17 @@ export const OrderValidation = {
   list: z.object({ query: listQuery }),
   cancel: z.object({
     params,
-    body: z.object({
-      version,
-      reason: z.string().trim().max(500).optional().transform((value) => value || undefined),
-    }).strict(),
+    body: z
+      .object({
+        version,
+        reason: z
+          .string()
+          .trim()
+          .max(500)
+          .optional()
+          .transform((value) => value || undefined),
+      })
+      .strict(),
   }),
   transition: z.object({
     params,

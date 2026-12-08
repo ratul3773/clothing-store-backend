@@ -1,0 +1,66 @@
+enum CouponDiscountType {
+  FIXED
+  PERCENTAGE
+}
+
+enum CouponAudience {
+  ALL_CUSTOMERS
+  SPECIFIC_CUSTOMERS
+}
+
+enum CouponRedemptionStatus {
+  RESERVED
+  CONSUMED
+  RELEASED
+}
+
+model Coupon {
+  id                String             @id @default(uuid())
+  code              String             @unique
+  discountType      CouponDiscountType
+  value             Int
+  minimumSpend      Int                @default(0)
+  maxDiscount       Int?
+  audience          CouponAudience     @default(ALL_CUSTOMERS)
+  isActive          Boolean            @default(true)
+  startsAt          DateTime?
+  expiresAt         DateTime
+  note              String?
+  version           Int                @default(0)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  assignments       CouponAssignment[]
+  redemptions       CouponRedemption[]
+
+  @@index([isActive, expiresAt])
+  @@index([createdAt, id])
+  @@map("coupons")
+}
+
+model CouponAssignment {
+  couponId   String
+  customerId String
+  coupon     Coupon   @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@id([couponId, customerId])
+  @@index([customerId])
+  @@map("coupon_assignments")
+}
+
+model CouponRedemption {
+  id         String                 @id @default(uuid())
+  couponId   String
+  customerId String
+  orderId    String                 @unique
+  status     CouponRedemptionStatus @default(RESERVED)
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+  coupon     Coupon                 @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  customer   Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  order      Order                  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  // The migration enforces unique (couponId, customerId) WHERE status <> 'RELEASED'.
+  @@index([couponId, customerId, status])
+  @@map("coupon_redemptions")
+}

@@ -34,7 +34,7 @@ export const orderTransaction = async <T>(
             ) ||
               cause?.kind === "TransactionWriteConflict")) ||
           (error.code === "P2002" &&
-            ["Order", "Customer"].includes(String(error.meta?.modelName))));
+            ["Order", "Customer", "CouponRedemption"].includes(String(error.meta?.modelName))));
       if (!retryable) throw error;
       if (attempt >= 2)
         throw new ApiError(

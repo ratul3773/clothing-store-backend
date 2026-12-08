@@ -1,5 +1,6 @@
 import { Prisma } from "../../../generated/prisma/client";
 import { addressSnapshotSchema, componentSnapshotSchema, productSnapshotSchema, readOrderSnapshot } from "./order.snapshot";
+import { couponSnapshotSchema } from "../coupon/coupon.rules";
 
 export const orderSummarySelect = {
   id: true,
@@ -59,11 +60,13 @@ export const mapOrder = (order: OrderDetail, admin = false) => {
     createdById,
     history,
     addressSnapshot,
+    couponSnapshot,
     lines,
     ...receipt
   } = order;
   return {
     ...receipt,
+    coupon: couponSnapshot ? readOrderSnapshot(couponSnapshotSchema, couponSnapshot) : null,
     ...readOrderSnapshot(addressSnapshotSchema, addressSnapshot),
     lines: lines.map(({ productSnapshot, components, ...line }) => ({
       ...line,

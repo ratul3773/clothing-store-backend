@@ -17,6 +17,8 @@ model Customer {
   stockNotifyRequests StockNotifyRequest[]
   addresses Address[]
   orders Order[]
+  couponAssignments CouponAssignment[]
+  couponRedemptions CouponRedemption[]
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
   cart Cart?
