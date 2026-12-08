@@ -1,0 +1,54 @@
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Review {
+  id                 String       @id @default(uuid())
+  orderLineId        String       @unique
+  orderId            String
+  productId          String?
+  comboId            String?
+  customerId         String?
+  reviewerName       String
+  rating             Int
+  title              String?
+  body               String?
+  purchasedSize      String?
+  status             ReviewStatus @default(PENDING)
+  isVerifiedPurchase Boolean      @default(true)
+  editedAt           DateTime?
+  replyBody          String?
+  repliedById        String?
+  repliedAt          DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  orderLine OrderLine     @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  order     Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product   Product?      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  combo     Combo?        @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  customer  Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  repliedBy User?         @relation("ReviewReplyAuthor", fields: [repliedById], references: [id], onDelete: Restrict)
+  images    ReviewImage[]
+
+  @@index([productId, status, createdAt])
+  @@index([comboId, status, createdAt])
+  @@index([customerId, createdAt])
+  @@index([orderId])
+  @@map("reviews")
+}
+
+model ReviewImage {
+  id       String @id @default(uuid())
+  reviewId String
+  key      String
+  width    Int?
+  height   Int?
+
+  review Review @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@index([reviewId])
+  @@map("review_images")
+}
