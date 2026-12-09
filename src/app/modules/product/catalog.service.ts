@@ -3,10 +3,7 @@ import { Prisma } from "../../../generated/prisma/client";
 import { ProductBadge, ProductStatus } from "../../../generated/prisma/enums";
 import ApiError from "../../../errors/ApiError";
 import { prisma } from "../../../lib/prisma";
-import {
-  buildPaginationMeta,
-  getPagination,
-} from "../../../utils/pagination";
+import { buildPaginationMeta, getPagination } from "../../../utils/pagination";
 import { AdminProductQuery, PublicProductQuery } from "./product.interface";
 import { mapAdminProduct, mapPublicProduct } from "./product.mapper";
 import { productRelationsInclude } from "./product.select";
@@ -109,71 +106,129 @@ type CatalogIdentity = { id: string; type: "PRODUCT" | "COMBO" };
 const listPublicProducts = async (query: PublicProductQuery) => {
   const { page, limit, skip, take } = getPagination(query);
   // Resolve the category subtree once; all catalog reads share one snapshot.
-  return prisma.$transaction(async (tx) => {
-    const now = new Date();
-    const publicIds = await loadPublicCategoryIds(tx);
-    let categoryIds: string[] | undefined;
-    if (query.category) {
-      const categories = await tx.category.findMany({
-        select: { id: true, parentId: true, slug: true, isActive: true },
-      });
-      const root = categories.find((category) => category.slug === query.category);
-      if (!root || !publicIds.has(root.id)) throw new ApiError(404, "Category not found");
-      categoryIds = [...getDescendantIds(root.id, categories)].filter((id) => publicIds.has(id));
-    }
-    const collection = publicCatalogQuery(query, [...publicIds], categoryIds, now);
-    const [count] = await tx.$queryRaw<Array<{ total: bigint }>>(
-      Prisma.sql`SELECT COUNT(*) AS total FROM (${collection}) catalog`,
-    );
-    const total = Number(count!.total);
-    // Clamp a stale page after a deletion, keeping the empty-list contract.
-    const actualPage = total > 0 ? Math.min(page, Math.ceil(total / limit)) : 1;
-    const offset = actualPage === page ? skip : (actualPage - 1) * limit;
-    const rows = await tx.$queryRaw<CatalogIdentity[]>(Prisma.sql`
+  return prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
+      const publicIds = await loadPublicCategoryIds(tx);
+      let categoryIds: string[] | undefined;
+      if (query.category) {
+        const categories = await tx.category.findMany({
+          select: { id: true, parentId: true, slug: true, isActive: true },
+        });
+        const root = categories.find(
+          (category) => category.slug === query.category,
+        );
+        if (!root || !publicIds.has(root.id))
+          throw new ApiError(404, "Category not found");
+        categoryIds = [...getDescendantIds(root.id, categories)].filter((id) =>
+          publicIds.has(id),
+        );
+      }
+      const collection = publicCatalogQuery(
+        query,
+        [...publicIds],
+        categoryIds,
+        now,
+      );
+      const [count] = await tx.$queryRaw<Array<{ total: bigint }>>(
+        Prisma.sql`SELECT COUNT(*) AS total FROM (${collection}) catalog`,
+      );
+      const total = Number(count!.total);
+      // Clamp a stale page after a deletion, keeping the empty-list contract.
+      const actualPage =
+        total > 0 ? Math.min(page, Math.ceil(total / limit)) : 1;
+      const offset = actualPage === page ? skip : (actualPage - 1) * limit;
+      const rows = await tx.$queryRaw<CatalogIdentity[]>(Prisma.sql`
       SELECT id, type FROM (${collection}) catalog
       ORDER BY ${publicCatalogOrder(query.sort)} OFFSET ${offset} LIMIT ${take}`);
-    const productIds = rows.filter((row) => row.type === "PRODUCT").map((row) => row.id);
-    const comboIds = rows.filter((row) => row.type === "COMBO").map((row) => row.id);
-    const [products, combos] = await Promise.all([
-      productIds.length ? tx.product.findMany({ where: { id: { in: productIds } }, include: productRelationsInclude }) : [],
-      comboIds.length ? tx.combo.findMany({ where: { id: { in: comboIds } }, include: comboInclude }) : [],
-    ]);
-    const mapped = new Map<string, ReturnType<typeof mapPublicProduct> | ReturnType<typeof mapComboProduct>>([
-      ...products.map((product) => [`PRODUCT:${product.id}`, mapPublicProduct(product, now)] as const),
-      ...combos.map((combo) => [`COMBO:${combo.id}`, mapComboProduct(combo, now, publicIds)] as const),
-    ]);
-    return {
-      data: rows.map((row) => mapped.get(`${row.type}:${row.id}`)!),
-      meta: buildPaginationMeta(total, actualPage, limit),
-    };
-  }, { isolationLevel: "RepeatableRead" });
+      const productIds = rows
+        .filter((row) => row.type === "PRODUCT")
+        .map((row) => row.id);
+      const comboIds = rows
+        .filter((row) => row.type === "COMBO")
+        .map((row) => row.id);
+      const [products, combos] = await Promise.all([
+        productIds.length
+          ? tx.product.findMany({
+              where: { id: { in: productIds } },
+              include: productRelationsInclude,
+            })
+          : [],
+        comboIds.length
+          ? tx.combo.findMany({
+              where: { id: { in: comboIds } },
+              include: comboInclude,
+            })
+          : [],
+      ]);
+      const mapped = new Map<
+        string,
+        ReturnType<typeof mapPublicProduct> | ReturnType<typeof mapComboProduct>
+      >([
+        ...products.map(
+          (product) =>
+            [`PRODUCT:${product.id}`, mapPublicProduct(product, now)] as const,
+        ),
+        ...combos.map(
+          (combo) =>
+            [
+              `COMBO:${combo.id}`,
+              mapComboProduct(combo, now, publicIds),
+            ] as const,
+        ),
+      ]);
+      return {
+        data: rows.map((row) => mapped.get(`${row.type}:${row.id}`)!),
+        meta: buildPaginationMeta(total, actualPage, limit),
+      };
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
 };
 
-const getPublicProduct = async (slug: string) => prisma.$transaction(async (tx) => {
-  const now = new Date();
-  const publicCategoryIds = await loadPublicCategoryIds(tx);
-  if (slug.startsWith("combo--")) {
-    const id = slug.slice("combo--".length);
-    const collection = publicCatalogQuery({ ids: [id] }, [...publicCategoryIds], undefined, now);
-    const eligible = await tx.$queryRaw<CatalogIdentity[]>(
-      Prisma.sql`SELECT id, type FROM (${collection}) catalog WHERE type = 'COMBO'`,
-    );
-    if (!eligible.length) throw new ApiError(404, "Product not found");
-    const combo = await tx.combo.findUniqueOrThrow({ where: { id }, include: comboInclude });
-    return mapComboProduct(combo, now, publicCategoryIds);
-  }
-  const product = await tx.product.findFirst({
-    where: {
-      slug, status: ProductStatus.ACTIVE, publishedAt: { lte: now },
-      categoryId: { in: [...publicCategoryIds] },
+const getPublicProduct = async (slug: string) =>
+  prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
+      const publicCategoryIds = await loadPublicCategoryIds(tx);
+      if (slug.startsWith("combo--")) {
+        const id = slug.slice("combo--".length);
+        const collection = publicCatalogQuery(
+          { ids: [id] },
+          [...publicCategoryIds],
+          undefined,
+          now,
+        );
+        const eligible = await tx.$queryRaw<CatalogIdentity[]>(
+          Prisma.sql`SELECT id, type FROM (${collection}) catalog WHERE type = 'COMBO'`,
+        );
+        if (!eligible.length) throw new ApiError(404, "Product not found");
+        const combo = await tx.combo.findUniqueOrThrow({
+          where: { id },
+          include: comboInclude,
+        });
+        return mapComboProduct(combo, now, publicCategoryIds);
+      }
+      const product = await tx.product.findFirst({
+        where: {
+          slug,
+          status: ProductStatus.ACTIVE,
+          publishedAt: { lte: now },
+          categoryId: { in: [...publicCategoryIds] },
+        },
+        include: productRelationsInclude,
+      });
+      if (product) return mapPublicProduct(product, now);
+      const combo = await tx.combo.findUnique({
+        where: { slug },
+        include: comboInclude,
+      });
+      if (!combo || !isComboPublic(combo, publicCategoryIds, now))
+        throw new ApiError(httpStatus.NOT_FOUND, "Product not found");
+      return mapComboProduct(combo, now, publicCategoryIds);
     },
-    include: productRelationsInclude,
-  });
-  if (product) return mapPublicProduct(product, now);
-  const combo = await tx.combo.findUnique({ where: { slug }, include: comboInclude });
-  if (!combo || !isComboPublic(combo, publicCategoryIds, now)) throw new ApiError(httpStatus.NOT_FOUND, "Product not found");
-  return mapComboProduct(combo, now, publicCategoryIds);
-}, { isolationLevel: "RepeatableRead" });
+    { isolationLevel: "RepeatableRead" },
+  );
 
 const listAdminProducts = async (query: AdminProductQuery) => {
   const { page, limit, skip, take } = getPagination(query);
@@ -214,9 +269,7 @@ const listAdminProducts = async (query: AdminProductQuery) => {
   if (query.inStock !== undefined) {
     const availableIds = await availableVariantProductIds();
     where.id =
-      query.inStock === "true"
-        ? { in: availableIds }
-        : { notIn: availableIds };
+      query.inStock === "true" ? { in: availableIds } : { notIn: availableIds };
   }
 
   const [products, total] = await Promise.all([
