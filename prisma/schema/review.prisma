@@ -16,6 +16,7 @@ model Review {
   title              String?
   body               String?
   purchasedSize      String?
+  imageKeys          String[]     @default([])
   status             ReviewStatus @default(PENDING)
   isVerifiedPurchase Boolean      @default(true)
   editedAt           DateTime?
@@ -25,30 +26,16 @@ model Review {
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
-  orderLine OrderLine     @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
-  order     Order         @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  product   Product?      @relation(fields: [productId], references: [id], onDelete: Cascade)
-  combo     Combo?        @relation(fields: [comboId], references: [id], onDelete: Cascade)
-  customer  Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  repliedBy User?         @relation("ReviewReplyAuthor", fields: [repliedById], references: [id], onDelete: Restrict)
-  images    ReviewImage[]
+  orderLine OrderLine @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  product   Product?  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  combo     Combo?    @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  customer  Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  repliedBy User?     @relation("ReviewReplyAuthor", fields: [repliedById], references: [id], onDelete: Restrict)
 
   @@index([productId, status, createdAt])
   @@index([comboId, status, createdAt])
   @@index([customerId, createdAt])
   @@index([orderId])
   @@map("reviews")
-}
-
-model ReviewImage {
-  id       String @id @default(uuid())
-  reviewId String
-  key      String
-  width    Int?
-  height   Int?
-
-  review Review @relation(fields: [reviewId], references: [id], onDelete: Cascade)
-
-  @@index([reviewId])
-  @@map("review_images")
 }

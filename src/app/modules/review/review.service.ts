@@ -27,7 +27,7 @@ type CreateInput = {
   title?: string;
   body?: string;
   purchasedSize?: string;
-  images?: { key: string; width?: number; height?: number }[];
+  imageKeys?: string[];
 };
 type GuestCreateInput = CreateInput & {
   orderNumber: string;
@@ -111,7 +111,7 @@ const createReview = async (
         title: input.title ?? null,
         body: input.body ?? null,
         purchasedSize: purchasedSizeFor(line, input.purchasedSize),
-        ...(input.images?.length ? { images: { create: input.images } } : {}),
+        ...(input.imageKeys?.length ? { imageKeys: input.imageKeys } : {}),
       },
       select: reviewMineSelect,
     });
@@ -379,14 +379,14 @@ const uploadImage = async (file: {
 const remove = async (id: string) => {
   const review = await prisma.review.findUnique({
     where: { id },
-    select: { id: true, images: { select: { key: true } } },
+    select: { id: true, imageKeys: true },
   });
   if (!review) throw new ApiError(404, "Review not found");
   await prisma.review.delete({ where: { id } });
   await Promise.allSettled(
-    review.images.map(async (image) => {
+    review.imageKeys.map(async (key) => {
       try {
-        await activeImageStorage.delete(image.key);
+        await activeImageStorage.delete(key);
       } catch (error) {
         console.error("[STORAGE] Failed to delete review image:", error);
       }
