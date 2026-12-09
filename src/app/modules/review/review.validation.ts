@@ -101,6 +101,14 @@ const reply = z.object({
   body: z.object({ body: z.string().trim().min(1).max(2000) }).strict(),
 });
 
+const featuredQuery = z.object({
+  query: z
+    .object({
+      limit: queryInt(24).optional(),
+    })
+    .strict(),
+});
+
 export const ReviewValidation = {
   create,
   guestCreate,
@@ -111,4 +119,5 @@ export const ReviewValidation = {
   adminListQuery,
   updateStatus,
   reply,
+  featuredQuery,
 };

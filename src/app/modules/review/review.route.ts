@@ -26,6 +26,7 @@ const customer = [requireAuth, requireRole("customer")];
 
 export const ReviewRoutes = Router();
 ReviewRoutes.post("/uploads", uploadLimiter, singleImageUpload, ReviewController.uploadImage);
+ReviewRoutes.get("/featured", validateRequest(ReviewValidation.featuredQuery), ReviewController.featured);
 ReviewRoutes.get("/product/:productId", validateRequest(ReviewValidation.productList), ReviewController.listProductReviews);
 ReviewRoutes.get("/combo/:comboId", validateRequest(ReviewValidation.comboList), ReviewController.listComboReviews);
 ReviewRoutes.post("/guest", guestReviewLimiter, validateRequest(ReviewValidation.guestCreate), ReviewController.createGuest);

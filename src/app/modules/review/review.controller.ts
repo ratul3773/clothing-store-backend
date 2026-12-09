@@ -41,6 +41,12 @@ const listComboReviews = catchAsync(async (req, res) => {
   });
 });
 
+const featured = catchAsync(async (req, res) => {
+  const query = pick(req.validatedQuery as { limit?: number }, ["limit"]);
+  const data = await ReviewService.listFeatured(query);
+  sendResponse(res, { statusCode: 200, success: true, message: "Reviews retrieved", data });
+});
+
 const listMine = catchAsync(async (req, res) => {
   const query = pick(req.validatedQuery as PaginationQuery, ["page", "limit"]);
   const result = await ReviewService.listMine(req.user.id, query);
@@ -90,6 +96,7 @@ export const ReviewController = {
   createGuest,
   listProductReviews,
   listComboReviews,
+  featured,
   listMine,
   adminList,
   adminDetail,

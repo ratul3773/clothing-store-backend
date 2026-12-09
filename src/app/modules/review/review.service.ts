@@ -233,6 +233,28 @@ const listComboReviews = (
   query: PaginationQuery & { sort?: "newest" | "rating_desc" | "rating_asc" },
 ) => listPublic({ comboId }, query);
 
+const listFeatured = async (query: { limit?: number }) => {
+  const limit = Math.min(Math.max(query.limit ?? 12, 1), 24);
+  const rows = await prisma.review.findMany({
+    where: { status: "APPROVED", rating: { gte: 4 } },
+    select: {
+      ...reviewPublicSelect,
+      product: { select: { name: true, slug: true } },
+      combo: { select: { name: true, slug: true } },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit,
+  });
+  return rows.map((row) => {
+    const { product, combo, ...review } = row;
+    return {
+      ...mapReviewReply(review),
+      product: product ? { name: product.name, slug: product.slug } : null,
+      combo: combo ? { name: combo.name, slug: combo.slug } : null,
+    };
+  });
+};
+
 const listMine = async (userId: string, query: PaginationQuery) => {
   const { page, limit, skip, take } = getPagination(query);
   const where: Prisma.ReviewWhereInput = {
@@ -399,6 +421,7 @@ export const ReviewService = {
   createGuest,
   listProductReviews,
   listComboReviews,
+  listFeatured,
   listMine,
   adminList,
   adminDetail,
