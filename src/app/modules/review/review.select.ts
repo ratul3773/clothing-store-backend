@@ -39,6 +39,8 @@ export const reviewAdminSelect = {
   repliedById: true,
   repliedAt: true,
   repliedBy: { select: { id: true, name: true } },
+  product: { select: { name: true, slug: true, code: true } },
+  combo: { select: { name: true, slug: true } },
 } satisfies Prisma.ReviewSelect;
 
 export const reviewMineSelect = {
