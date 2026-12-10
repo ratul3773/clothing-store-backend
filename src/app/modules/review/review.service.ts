@@ -1,4 +1,5 @@
 import { Prisma } from "../../../generated/prisma/client";
+import config from "../../../config/env";
 import ApiError from "../../../errors/ApiError";
 import { prisma } from "../../../lib/prisma";
 import {
@@ -33,6 +34,10 @@ type GuestCreateInput = CreateInput & {
   orderNumber: string;
   recipientPhone: string;
 };
+
+const hiddenReviewRetentionMs =
+  config.reviews.hiddenRetentionDays * 24 * 60 * 60_000;
+const PURGE_BATCH_SIZE = 200;
 
 const lineSelect = {
   id: true,
@@ -108,6 +113,8 @@ const createReview = async (
         customerId: reviewer.customerId,
         reviewerName: reviewer.reviewerName,
         rating: input.rating,
+        status: "PUBLISHED",
+        hiddenAt: null,
         title: input.title ?? null,
         body: input.body ?? null,
         purchasedSize: purchasedSizeFor(line, input.purchasedSize),
@@ -190,19 +197,19 @@ const listPublic = async (
       : query.sort === "rating_asc"
         ? [{ rating: "asc" }, { createdAt: "desc" }, { id: "desc" }]
         : [{ createdAt: "desc" }, { id: "desc" }];
-  const approvedWhere = { ...where, status: "APPROVED" as const };
+  const publishedWhere = { ...where, status: "PUBLISHED" as const };
   const [data, total, grouped] = await prisma.$transaction([
     prisma.review.findMany({
-      where: approvedWhere,
+      where: publishedWhere,
       select: reviewPublicSelect,
       orderBy,
       skip,
       take,
     }),
-    prisma.review.count({ where: approvedWhere }),
+    prisma.review.count({ where: publishedWhere }),
     prisma.review.groupBy({
       by: ["rating"],
-      where: approvedWhere,
+      where: publishedWhere,
       _count: { _all: true },
     }),
   ]);
@@ -236,7 +243,7 @@ const listComboReviews = (
 const listFeatured = async (query: { limit?: number }) => {
   const limit = Math.min(Math.max(query.limit ?? 12, 1), 24);
   const rows = await prisma.review.findMany({
-    where: { status: "APPROVED", rating: { gte: 4 } },
+    where: { status: "PUBLISHED", rating: { gte: 4 } },
     select: {
       ...reviewPublicSelect,
       product: { select: { name: true, slug: true } },
@@ -288,7 +295,7 @@ const listMine = async (userId: string, query: PaginationQuery) => {
 
 const adminList = async (
   query: PaginationQuery & {
-    status?: "PENDING" | "APPROVED" | "REJECTED";
+    status?: "PUBLISHED" | "HIDDEN";
     productId?: string;
     comboId?: string;
     rating?: number;
@@ -336,7 +343,7 @@ const adminDetail = async (id: string) => {
   return mapReviewReply(review);
 };
 
-const updateStatus = async (id: string, status: "APPROVED" | "REJECTED") => {
+const updateStatus = async (id: string, status: "PUBLISHED" | "HIDDEN") => {
   const existing = await prisma.review.findUnique({
     where: { id },
     select: { id: true, status: true },
@@ -352,7 +359,10 @@ const updateStatus = async (id: string, status: "APPROVED" | "REJECTED") => {
   return mapReviewReply(
     await prisma.review.update({
       where: { id },
-      data: { status },
+      data: {
+        status,
+        hiddenAt: status === "HIDDEN" ? new Date() : null,
+      },
       select: reviewAdminSelect,
     }),
   );
@@ -398,22 +408,48 @@ const uploadImage = async (file: {
   };
 };
 
-const remove = async (id: string) => {
-  const review = await prisma.review.findUnique({
-    where: { id },
-    select: { id: true, imageKeys: true },
-  });
-  if (!review) throw new ApiError(404, "Review not found");
-  await prisma.review.delete({ where: { id } });
-  await Promise.allSettled(
-    review.imageKeys.map(async (key) => {
-      try {
-        await activeImageStorage.delete(key);
-      } catch (error) {
-        console.error("[STORAGE] Failed to delete review image:", error);
-      }
-    }),
-  );
+const purgeHiddenReviews = async (now = new Date()) => {
+  const hiddenBefore = new Date(now.getTime() - hiddenReviewRetentionMs);
+  const expiredWhere: Prisma.ReviewWhereInput = {
+    status: "HIDDEN",
+    OR: [
+      { hiddenAt: { lte: hiddenBefore } },
+      { hiddenAt: null, updatedAt: { lte: hiddenBefore } },
+    ],
+  };
+
+  let deletedCount = 0;
+  for (;;) {
+    const expiredReviews = await prisma.review.findMany({
+      where: expiredWhere,
+      select: { id: true, imageKeys: true },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      take: PURGE_BATCH_SIZE,
+    });
+    if (expiredReviews.length === 0) break;
+
+    for (const review of expiredReviews) {
+      const deleted = await prisma.review.deleteMany({
+        where: { id: review.id, ...expiredWhere },
+      });
+      if (!deleted.count) continue;
+      deletedCount += deleted.count;
+
+      await Promise.allSettled(
+        review.imageKeys.map(async (key) => {
+          try {
+            await activeImageStorage.delete(key);
+          } catch (error) {
+            console.error("[STORAGE] Failed to delete review image:", error);
+          }
+        }),
+      );
+    }
+
+    if (expiredReviews.length < PURGE_BATCH_SIZE) break;
+  }
+
+  return deletedCount;
 };
 
 export const ReviewService = {
@@ -428,5 +464,5 @@ export const ReviewService = {
   updateStatus,
   reply,
   uploadImage,
-  remove,
+  purgeHiddenReviews,
 };

@@ -39,4 +39,3 @@ AdminReviewRoutes.get("/", validateRequest(ReviewValidation.adminListQuery), Rev
 AdminReviewRoutes.get("/:id", validateRequest(ReviewValidation.params), ReviewController.adminDetail);
 AdminReviewRoutes.patch("/:id/status", validateRequest(ReviewValidation.updateStatus), ReviewController.updateStatus);
 AdminReviewRoutes.post("/:id/reply", validateRequest(ReviewValidation.reply), ReviewController.reply);
-AdminReviewRoutes.delete("/:id", validateRequest(ReviewValidation.params), ReviewController.remove);

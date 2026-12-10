@@ -82,7 +82,7 @@ const adminListQuery = z.object({
     .object({
       page: queryInt(2_147_483_647).optional(),
       limit: queryInt(100).optional(),
-      status: z.enum(["PENDING", "APPROVED", "REJECTED"]).optional(),
+      status: z.enum(["PUBLISHED", "HIDDEN"]).optional(),
       productId: id.optional(),
       comboId: id.optional(),
       rating: queryInt(5).optional(),
@@ -93,7 +93,7 @@ const adminListQuery = z.object({
 
 const updateStatus = z.object({
   params: z.object({ id }).strict(),
-  body: z.object({ status: z.enum(["APPROVED", "REJECTED"]) }).strict(),
+  body: z.object({ status: z.enum(["PUBLISHED", "HIDDEN"]) }).strict(),
 });
 
 const reply = z.object({

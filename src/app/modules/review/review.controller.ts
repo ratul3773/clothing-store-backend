@@ -55,7 +55,16 @@ const listMine = catchAsync(async (req, res) => {
 });
 
 const adminList = catchAsync(async (req, res) => {
-  const query = pick(req.validatedQuery as PaginationQuery & { status?: "PENDING" | "APPROVED" | "REJECTED"; productId?: string; comboId?: string; rating?: number; q?: string }, ["page", "limit", "status", "productId", "comboId", "rating", "q"]);
+  const query = pick(
+    req.validatedQuery as PaginationQuery & {
+      status?: "PUBLISHED" | "HIDDEN";
+      productId?: string;
+      comboId?: string;
+      rating?: number;
+      q?: string;
+    },
+    ["page", "limit", "status", "productId", "comboId", "rating", "q"],
+  );
   const result = await ReviewService.adminList(query);
   res.setHeader("Cache-Control", "no-store");
   sendResponse(res, { statusCode: 200, success: true, message: "Reviews retrieved", data: result.data, meta: result.meta });
@@ -79,12 +88,6 @@ const reply = catchAsync(async (req, res) => {
   sendResponse(res, { statusCode: 201, success: true, message: "Reply created", data });
 });
 
-const remove = catchAsync(async (req, res) => {
-  await ReviewService.remove(req.params.id as string);
-  res.setHeader("Cache-Control", "no-store");
-  sendResponse(res, { statusCode: 200, success: true, message: "Review deleted", data: null });
-});
-
 const uploadImage = catchAsync(async (req, res) => {
   const file = getValidatedImage(req);
   const data = await ReviewService.uploadImage(file);
@@ -102,6 +105,5 @@ export const ReviewController = {
   adminDetail,
   updateStatus,
   reply,
-  remove,
   uploadImage,
 };
