@@ -19,6 +19,7 @@ model Customer {
   orders Order[]
   couponAssignments CouponAssignment[]
   couponRedemptions CouponRedemption[]
+  reviews Review[]
 
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
   cart Cart?

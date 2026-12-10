@@ -1,5 +1,10 @@
 import { Prisma } from "../../../generated/prisma/client";
-import { addressSnapshotSchema, componentSnapshotSchema, productSnapshotSchema, readOrderSnapshot } from "./order.snapshot";
+import {
+  addressSnapshotSchema,
+  componentSnapshotSchema,
+  productSnapshotSchema,
+  readOrderSnapshot,
+} from "./order.snapshot";
 import { couponSnapshotSchema } from "../coupon/coupon.rules";
 
 export const orderSummarySelect = {
@@ -24,7 +29,10 @@ export const orderSummarySelect = {
 export const orderDetailInclude = {
   lines: {
     orderBy: { id: "asc" },
-    include: { components: { orderBy: { id: "asc" } } },
+    include: {
+      components: { orderBy: { id: "asc" } },
+      review: { select: { rating: true } },
+    },
   },
   history: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] },
 } satisfies Prisma.OrderInclude;
@@ -42,12 +50,19 @@ type StoredOrderDetail = Prisma.OrderGetPayload<{
   include: typeof orderDetailInclude;
 }>;
 export type OrderDetail = Omit<StoredOrderDetail, "history"> & {
-  history: (StoredOrderDetail["history"][number] & { actor?: OrderHistoryActor | null })[];
+  history: (StoredOrderDetail["history"][number] & {
+    actor?: OrderHistoryActor | null;
+  })[];
 };
 
-export const mapOrderSummary = (order: Prisma.OrderGetPayload<{ select: typeof orderSummarySelect }>) => {
+export const mapOrderSummary = (
+  order: Prisma.OrderGetPayload<{ select: typeof orderSummarySelect }>,
+) => {
   const { addressSnapshot, ...summary } = order;
-  const { recipientName, recipientPhone } = readOrderSnapshot(addressSnapshotSchema, addressSnapshot);
+  const { recipientName, recipientPhone } = readOrderSnapshot(
+    addressSnapshotSchema,
+    addressSnapshot,
+  );
   return { ...summary, recipientName, recipientPhone };
 };
 
@@ -66,15 +81,18 @@ export const mapOrder = (order: OrderDetail, admin = false) => {
   } = order;
   return {
     ...receipt,
-    coupon: couponSnapshot ? readOrderSnapshot(couponSnapshotSchema, couponSnapshot) : null,
+    coupon: couponSnapshot
+      ? readOrderSnapshot(couponSnapshotSchema, couponSnapshot)
+      : null,
     ...readOrderSnapshot(addressSnapshotSchema, addressSnapshot),
-    lines: lines.map(({ productSnapshot, components, ...line }) => ({
+    lines: lines.map(({ productSnapshot, components, review, ...line }) => ({
       ...line,
       ...readOrderSnapshot(productSnapshotSchema, productSnapshot),
       components: components.map(({ productSnapshot, ...component }) => ({
         ...component,
         ...readOrderSnapshot(componentSnapshotSchema, productSnapshot),
       })),
+      isReviewed: review ? true : false,
     })),
     ...(admin ? { createdById } : {}),
     history: history.map(
@@ -94,7 +112,14 @@ export const mapOrder = (order: OrderDetail, admin = false) => {
         fromStatus,
         toStatus,
         createdAt,
-        ...(admin ? { actorType, actorId, reason, actor: actor ? { name: actor.name, email: actor.email } : null } : {}),
+        ...(admin
+          ? {
+              actorType,
+              actorId,
+              reason,
+              actor: actor ? { name: actor.name, email: actor.email } : null,
+            }
+          : {}),
       }),
     ),
   };

@@ -83,12 +83,20 @@ const orderConfigInteger = (name: string, fallback: number) => {
   return value;
 };
 
+const reviewHiddenRetentionDays = orderConfigInteger("REVIEW_HIDDEN_RETENTION_DAYS", 30);
+if (reviewHiddenRetentionDays < 1) {
+  throw new Error("REVIEW_HIDDEN_RETENTION_DAYS must be a positive integer");
+}
+
 const config = {
   orders: { delivery: {
     inside: orderConfigInteger("ORDER_DELIVERY_INSIDE", 70),
     outside: orderConfigInteger("ORDER_DELIVERY_OUTSIDE", 130),
     freeAbove: orderConfigInteger("ORDER_FREE_DELIVERY_ABOVE", 2000),
   } },
+  reviews: {
+    hiddenRetentionDays: reviewHiddenRetentionDays,
+  },
   env,
   port,
   database_url: process.env.DATABASE_URL,

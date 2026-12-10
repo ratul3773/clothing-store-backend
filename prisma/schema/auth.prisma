@@ -24,6 +24,7 @@ model User {
   productOffersCreated ProductOffer[] @relation("ProductOfferCreatedBy")
   ordersCreated        Order[]        @relation("OrderCreatedBy")
   orderHistory         OrderHistory[] @relation("OrderHistoryActor")
+  reviewsReplied        Review[]       @relation("ReviewReplyAuthor")
 
   @@unique([email])
   @@unique([phone])
