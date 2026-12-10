@@ -389,6 +389,40 @@ const reply = async (id: string, adminId: string, body: string) => {
   );
 };
 
+const updateReply = async (id: string, adminId: string, body: string) => {
+  const existing = await prisma.review.findUnique({
+    where: { id },
+    select: { id: true, repliedAt: true },
+  });
+  if (!existing) throw new ApiError(404, "Review not found");
+  if (!existing.repliedAt)
+    throw new ApiError(409, "Review does not have a reply to update");
+  return mapReviewReply(
+    await prisma.review.update({
+      where: { id },
+      data: { replyBody: body, repliedById: adminId },
+      select: reviewAdminSelect,
+    }),
+  );
+};
+
+const deleteReply = async (id: string) => {
+  const existing = await prisma.review.findUnique({
+    where: { id },
+    select: { id: true, repliedAt: true },
+  });
+  if (!existing) throw new ApiError(404, "Review not found");
+  if (!existing.repliedAt)
+    throw new ApiError(409, "Review does not have a reply to delete");
+  return mapReviewReply(
+    await prisma.review.update({
+      where: { id },
+      data: { replyBody: null, repliedById: null, repliedAt: null },
+      select: reviewAdminSelect,
+    }),
+  );
+}
+
 const uploadImage = async (file: {
   buffer: Buffer;
   contentType: string;
@@ -463,6 +497,8 @@ export const ReviewService = {
   adminDetail,
   updateStatus,
   reply,
+  updateReply,
+  deleteReply,
   uploadImage,
   purgeHiddenReviews,
 };

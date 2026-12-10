@@ -88,6 +88,18 @@ const reply = catchAsync(async (req, res) => {
   sendResponse(res, { statusCode: 201, success: true, message: "Reply created", data });
 });
 
+const updateReply = catchAsync(async (req, res) => {
+  const data = await ReviewService.updateReply(req.params.id as string, req.user.id, req.body.body);
+  res.setHeader("Cache-Control", "no-store");
+  sendResponse(res, { statusCode: 200, success: true, message: "Reply updated", data });
+});
+
+const deleteReply = catchAsync(async (req, res) => {
+  const data = await ReviewService.deleteReply(req.params.id as string);
+  res.setHeader("Cache-Control", "no-store");
+  sendResponse(res, { statusCode: 200, success: true, message: "Reply deleted", data });
+});
+
 const uploadImage = catchAsync(async (req, res) => {
   const file = getValidatedImage(req);
   const data = await ReviewService.uploadImage(file);
@@ -105,5 +117,7 @@ export const ReviewController = {
   adminDetail,
   updateStatus,
   reply,
+  updateReply,
+  deleteReply,
   uploadImage,
 };
