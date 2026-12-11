@@ -11,7 +11,7 @@ import { prisma } from "../../../lib/prisma";
 import { buildPaginationMeta, getPagination } from "../../../utils/pagination";
 import { hashCartToken, isCartToken } from "../cart/cart.cookie";
 import { addVariantDemand } from "../combo/combo.rules";
-import { checkoutOrder } from "./order.checkout";
+import { checkoutOrder as checkoutOrderBase } from "./order.checkout";
 import { transitionCouponRedemption } from "../coupon/coupon.service";
 import { assertOrderTransition } from "./order.rules";
 import {
@@ -29,10 +29,15 @@ import {
   type OrderHistoryActor,
 } from "./order.select";
 import type {
+  CheckoutInput,
+  ManualOrderInput,
   OrderListQuery,
   ReturnReceiptInput,
   TransitionInput,
 } from "./order.validation";
+import { NotificationCatalog } from "../notification/notification.catalog";
+import { sendMail } from "../../../utils/sendMail";
+import { CartOwner } from "../cart/cart.interface";
 
 export type OrderAccess =
   | { kind: "customer"; userId: string }
@@ -317,12 +322,15 @@ const changeStatus = async (
   id: string,
   access: OrderAccess,
   input: TransitionInput | (ReturnReceiptInput & { status: "RETURNED" }),
+  byNumber = false,
 ) => {
   const result = await orderTransaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id} FOR UPDATE`;
+    if (byNumber)
+      await tx.$queryRaw`SELECT id FROM orders WHERE number = ${id} FOR UPDATE`;
+    else await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id} FOR UPDATE`;
     const order = await tx.order.findFirst({
       where: {
-        id,
+        ...(byNumber ? { number: id } : { id }),
         ...(access.kind === "customer" ? customerWhere(access.userId) : {}),
       },
       include:
@@ -368,6 +376,22 @@ const changeStatus = async (
   // Commit the expiration before reporting why confirmation was rejected.
   if (result.expired)
     throw new ApiError(409, "Order expired and its reservation was released");
+    const order = result.data;
+    if (order.customerId) {
+      const cust = await prisma.customer.findUnique({
+        where: { id: order.customerId },
+        select: { userId: true },
+      });
+      if (cust?.userId) {
+        await NotificationCatalog.buildOrderStatusUpdated({
+          userId: cust.userId,
+          orderId: order.id,
+          orderNumber: order.number,
+          fromStatus: "",
+          toStatus: order.status,
+        });
+      }
+    }
   return result.data;
 };
 
@@ -476,6 +500,44 @@ const searchCustomers = async (q: string) => {
     take: 20,
   });
   return customers.map(({ id, user }) => ({ id, ...user }));
+};
+
+const checkoutOrder = async (
+  context: { owner: CartOwner } | { adminId: string },
+  input: CheckoutInput | ManualOrderInput,
+  key: string,
+) => {
+  const result = await checkoutOrderBase(context, input, key);
+    const orderResult = result;
+    await NotificationCatalog.buildOrderCreated({
+      orderId: orderResult.id,
+      orderNumber: orderResult.number,
+      audience: "ADMIN",
+    });
+
+
+    if ("owner" in context && context.owner.kind === "user") {
+      const userId = context.owner.userId;
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true },
+      });
+      await NotificationCatalog.buildOrderCreated({
+        userId,
+        orderId: orderResult.id,
+        orderNumber: orderResult.number,
+        audience: "USER",
+      });
+      if (user?.email) {
+          await sendMail({
+            to: user.email,
+            subject: `Order placed: ${orderResult.number}`,
+            template: "order-created",
+            data: { orderNumber: orderResult.number },
+          });
+      }
+    }
+  return result;
 };
 
 export const OrderService = {

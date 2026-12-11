@@ -14,6 +14,7 @@ import {
   couponSnapshotSchema,
   validCouponTerms,
 } from "./coupon.rules";
+import { NotificationCatalog } from "../notification/notification.catalog";
 import type { CreateCouponInput, UpdateCouponInput } from "./coupon.validation";
 
 const assignmentSelect = {
@@ -57,10 +58,10 @@ const validateCustomers = async (
 
 const create = async (input: CreateCouponInput) => {
   try {
-    return await orderTransaction(async (tx) => {
+    const { customerIds, ...data } = input;
+    const coupon = await orderTransaction(async (tx) => {
       if (!validCouponTerms(input) || input.expiresAt <= new Date())
         throw new ApiError(422, "Invalid coupon terms or expiry");
-      const { customerIds, ...data } = input;
       await validateCustomers(tx, data.audience, customerIds);
       return tx.coupon.create({
         data: {
@@ -72,6 +73,14 @@ const create = async (input: CreateCouponInput) => {
         include: assignmentSelect,
       });
     });
+    await NotificationCatalog.buildCouponCreated({
+      userIds: customerIds,
+      couponCode: coupon.code,
+      discountAmount: coupon.value,
+      discountType: coupon.discountType,
+      expiresAt: coupon.expiresAt ?? undefined,
+    });
+    return coupon;
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&

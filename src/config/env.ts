@@ -87,6 +87,7 @@ const reviewHiddenRetentionDays = orderConfigInteger("REVIEW_HIDDEN_RETENTION_DA
 if (reviewHiddenRetentionDays < 1) {
   throw new Error("REVIEW_HIDDEN_RETENTION_DAYS must be a positive integer");
 }
+const lowStockThreshold = orderConfigInteger("LOW_STOCK_THRESHOLD", 5);
 
 const config = {
   orders: { delivery: {
@@ -96,6 +97,9 @@ const config = {
   } },
   reviews: {
     hiddenRetentionDays: reviewHiddenRetentionDays,
+  },
+  inventory: {
+    lowStockThreshold,
   },
   env,
   port,

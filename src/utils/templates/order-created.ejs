@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Order Placed</title></head>
+<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #111;">
+  <h2>Thanks for your order, <%= typeof name === 'string' ? name : 'there' %>!</h2>
+  <p>Your order <strong><%= orderNumber %></strong> has been placed successfully.</p>
+  <p>We’ll notify you when the status changes.</p>
+  <hr>
+  <p style="font-size:12px;color:#666;">© <%= year %> <%= appName %></p>
+</body>
+</html>

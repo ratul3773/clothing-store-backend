@@ -21,6 +21,7 @@ import {
   reviewMineSelect,
   reviewPublicSelect,
 } from "./review.select";
+import { NotificationCatalog } from "../notification/notification.catalog";
 
 type CreateInput = {
   orderLineId: string;
@@ -159,10 +160,20 @@ const create = async (userId: string, input: CreateInput) => {
     addressSnapshotSchema,
     eligible.order.addressSnapshot,
   );
-  return createReview(eligible, input, {
+  const result = await createReview(eligible, input, {
     customerId: eligible.order.customerId,
     reviewerName: recipientName,
   });
+  const target = targetFor(eligible);
+  await NotificationCatalog.buildProductReviewCreated({
+    reviewId: result.id,
+    productId: target.productId,
+    comboId: target.comboId,
+    orderId: eligible.order.id,
+    rating: input.rating,
+    reviewerName: recipientName,
+  });
+  return result;
 };
 
 const createGuest = async (input: GuestCreateInput) => {
@@ -180,10 +191,21 @@ const createGuest = async (input: GuestCreateInput) => {
   if (!storedPhone || !inputPhone || storedPhone !== inputPhone)
     throw notEligible();
   const eligible = assertEligibleLine(line, input.orderNumber);
-  return createReview(eligible, input, {
+  const result = await createReview(eligible, input, {
     customerId: null,
     reviewerName: address.recipientName,
   });
+  const target = targetFor(eligible);
+  await NotificationCatalog.buildProductReviewCreated({
+    reviewId: result.id,
+    productId: target.productId,
+    comboId: target.comboId,
+    orderId: eligible.order.id,
+    rating: input.rating,
+    reviewerName: address.recipientName,
+  });
+
+  return result;
 };
 
 const listPublic = async (
