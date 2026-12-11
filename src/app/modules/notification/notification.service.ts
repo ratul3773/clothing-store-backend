@@ -80,15 +80,40 @@ const createBroadcastToAllCustomers = async (
 
 const listForUser = async (
   userId: string,
-  query: { page?: number; limit?: number; unreadOnly?: boolean },
+  query: {
+    page?: number;
+    limit?: number;
+    unreadOnly?: boolean;
+    status?: "all" | "unread" | "read";
+    kind?: string;
+    q?: string;
+  },
 ) => {
   const { page, limit, skip, take } = getPagination({
     page: query.page,
     limit: query.limit,
   });
+  const kindTypes: Record<string, NotificationType[]> = {
+    order: [NotificationType.ORDER_CREATED, NotificationType.ORDER_STATUS_UPDATED],
+    delivery: [NotificationType.ORDER_STATUS_UPDATED],
+    review: [NotificationType.PRODUCT_REVIEW_CREATED],
+    stock: [NotificationType.LOW_STOCK],
+    promo: [NotificationType.COUPON_CREATED, NotificationType.PROMOTIONAL],
+    system: [NotificationType.SYSTEM],
+  };
   const where: Prisma.NotificationWhereInput = {
     recipientUserId: userId,
-    ...(query.unreadOnly ? { readAt: null } : {}),
+    ...(query.status === "unread" || query.unreadOnly ? { readAt: null } : {}),
+    ...(query.status === "read" ? { readAt: { not: null } } : {}),
+    ...(query.kind ? { type: { in: kindTypes[query.kind] ?? [] } } : {}),
+    ...(query.q
+      ? {
+          OR: [
+            { title: { contains: query.q, mode: "insensitive" } },
+            { body: { contains: query.q, mode: "insensitive" } },
+          ],
+        }
+      : {}),
   };
   const [data, total, unreadCount] = await prisma.$transaction([
     prisma.notification.findMany({

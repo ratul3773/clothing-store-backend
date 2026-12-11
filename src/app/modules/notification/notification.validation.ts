@@ -4,6 +4,9 @@ const listQuery = z.object({
   query: z.object({
     page: z.string().optional(),
     limit: z.string().optional(),
+    status: z.enum(["all", "unread", "read"]).optional(),
+    kind: z.enum(["order", "delivery", "review", "stock", "promo", "system"]).optional(),
+    q: z.string().trim().max(200).optional(),
     unreadOnly: z
       .enum(["true", "false"])
       .optional()

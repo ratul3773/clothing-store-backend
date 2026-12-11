@@ -1,23 +1,12 @@
 import catchAsync from "../../../utils/catchAsync";
 import { NotificationService } from "./notification.service";
 import { NotificationCatalog } from "./notification.catalog";
+import pick from "../../../utils/pick";
+import { getPagination } from "../../../utils/pagination";
 
 const list = catchAsync(async (req, res) => {
-  const q =
-    (
-      req as {
-        validatedQuery?: {
-          page?: string;
-          limit?: string;
-          unreadOnly?: boolean | string;
-        };
-      }
-    ).validatedQuery || req.query;
-  const result = await NotificationService.listForUser(req.user.id, {
-    page: Number(q.page) || 1,
-    limit: Number(q.limit) || 20,
-    unreadOnly: q.unreadOnly === true || q.unreadOnly === "true",
-  });
+  const q = pick(req.query, ["page", "limit", "unreadOnly", "status", "kind", "q"]);
+  const result = await NotificationService.listForUser(req.user.id, q);
   res.status(200).json({ success: true, data: result.data, meta: result.meta });
 });
 
