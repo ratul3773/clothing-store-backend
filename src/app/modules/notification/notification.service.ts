@@ -115,7 +115,7 @@ const listForUser = async (
         }
       : {}),
   };
-  const [data, total, unreadCount] = await prisma.$transaction([
+  const [data, total, unreadCount, allCount, typeCounts] = await prisma.$transaction([
     prisma.notification.findMany({
       where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -126,10 +126,38 @@ const listForUser = async (
     prisma.notification.count({
       where: { recipientUserId: userId, readAt: null },
     }),
+    prisma.notification.count({ where: { recipientUserId: userId } }),
+    prisma.notification.groupBy({
+      by: ["type"],
+      where: { recipientUserId: userId },
+      _count: { _all: true },
+    }),
   ]);
+  const countsByKind = {
+    all: allCount,
+    order: 0,
+    delivery: 0,
+    message: 0,
+    review: 0,
+    stock: 0,
+    promo: 0,
+    system: 0,
+  };
+  for (const row of typeCounts) {
+    const count = row._count._all;
+    if (row.type === NotificationType.ORDER_CREATED) countsByKind.order += count;
+    if (row.type === NotificationType.ORDER_STATUS_UPDATED) {
+      countsByKind.order += count;
+      countsByKind.delivery += count;
+    }
+    if (row.type === NotificationType.PRODUCT_REVIEW_CREATED) countsByKind.review += count;
+    if (row.type === NotificationType.LOW_STOCK) countsByKind.stock += count;
+    if (row.type === NotificationType.COUPON_CREATED || row.type === NotificationType.PROMOTIONAL) countsByKind.promo += count;
+    if (row.type === NotificationType.SYSTEM) countsByKind.system += count;
+  }
   return {
     data,
-    meta: { ...buildPaginationMeta(total, page, limit), unreadCount },
+    meta: { ...buildPaginationMeta(total, page, limit), unreadCount, countsByKind },
   };
 };
 
