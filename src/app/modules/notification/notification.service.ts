@@ -1,0 +1,149 @@
+import { Prisma } from "../../../generated/prisma/client";
+import { NotificationType, Role } from "../../../generated/prisma/enums";
+import ApiError from "../../../errors/ApiError";
+import { prisma } from "../../../lib/prisma";
+import { buildPaginationMeta, getPagination } from "../../../utils/pagination";
+import type { NotificationPayload } from "./notification.catalog";
+
+const createForUser = async (
+  userId: string,
+  type: NotificationType,
+  payload: NotificationPayload,
+) => {
+  return prisma.notification.create({
+    data: {
+      recipientUserId: userId,
+      type,
+      title: payload.title,
+      body: payload.body,
+      linkUrl: payload.linkUrl ?? null,
+      data: (payload.data as Prisma.InputJsonValue) ?? undefined,
+    },
+  });
+};
+
+const createForUsers = async (
+  userIds: string[],
+  type: NotificationType,
+  payload: NotificationPayload,
+) => {
+  if (!userIds.length) return { count: 0 };
+  const result = await prisma.notification.createMany({
+    data: userIds.map((uid) => ({
+      recipientUserId: uid,
+      type,
+      title: payload.title,
+      body: payload.body,
+      linkUrl: payload.linkUrl ?? null,
+      data: (payload.data as Prisma.InputJsonValue) ?? undefined,
+    })),
+  });
+  return result;
+};
+
+const createForAdmins = async (
+  type: NotificationType,
+  payload: NotificationPayload,
+) => {
+  const admins = await prisma.user.findMany({
+    where: {
+      role: Role.admin,
+      isDeleted: false,
+      deletedAt: null,
+      emailVerified: true,
+    },
+    select: { id: true },
+  });
+  if (!admins.length) return { count: 0 };
+  return createForUsers(
+    admins.map((a) => a.id),
+    type,
+    payload,
+  );
+};
+
+const createBroadcastToAllCustomers = async (
+  type: NotificationType,
+  payload: NotificationPayload,
+) => {
+  const users = await prisma.user.findMany({
+    where: { role: Role.customer, isDeleted: false, deletedAt: null },
+    select: { id: true },
+  });
+  if (!users.length) return { count: 0 };
+  return createForUsers(
+    users.map((u) => u.id),
+    type,
+    payload,
+  );
+};
+
+const listForUser = async (
+  userId: string,
+  query: { page?: number; limit?: number; unreadOnly?: boolean },
+) => {
+  const { page, limit, skip, take } = getPagination({
+    page: query.page,
+    limit: query.limit,
+  });
+  const where: Prisma.NotificationWhereInput = {
+    recipientUserId: userId,
+    ...(query.unreadOnly ? { readAt: null } : {}),
+  };
+  const [data, total, unreadCount] = await prisma.$transaction([
+    prisma.notification.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip,
+      take,
+    }),
+    prisma.notification.count({ where }),
+    prisma.notification.count({
+      where: { recipientUserId: userId, readAt: null },
+    }),
+  ]);
+  return {
+    data,
+    meta: { ...buildPaginationMeta(total, page, limit), unreadCount },
+  };
+};
+
+const unreadCount = async (userId: string) => {
+  const count = await prisma.notification.count({
+    where: { recipientUserId: userId, readAt: null },
+  });
+  return { count };
+};
+
+const markRead = async (userId: string, id: string) => {
+  const existing = await prisma.notification.findFirst({
+    where: { id, recipientUserId: userId },
+    select: { id: true, readAt: true },
+  });
+  if (!existing) throw new ApiError(404, "Notification not found");
+  if (existing.readAt) return { ok: true };
+  await prisma.notification.update({
+    where: { id },
+    data: { readAt: new Date() },
+  });
+  return { ok: true };
+};
+
+const markAllRead = async (userId: string) => {
+  await prisma.notification.updateMany({
+    where: { recipientUserId: userId, readAt: null },
+    data: { readAt: new Date() },
+  });
+  return { ok: true };
+};
+
+export const NotificationService = {
+  createForUser,
+  createForUsers,
+  createForAdmins,
+  createBroadcastToAllCustomers,
+  listForUser,
+  unreadCount,
+  markRead,
+  markAllRead,
+};
