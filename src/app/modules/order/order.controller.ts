@@ -53,7 +53,7 @@ const checkout = (manual: boolean) =>
     );
     respond(res, result, "Order placed", 201);
   });
-const detail = (access: (req: Request) => OrderAccess) =>
+const detail = (access: (req: Request) => OrderAccess, byNumber = false) =>
   catchAsync(async (req, res) => {
     respond(
       res,
@@ -109,11 +109,13 @@ export const OrderController = {
   manualCreate: checkout(true),
   detail: detail(customerAccess),
   guestDetail: detail(guestAccess),
+  guestReceipt: detail(guestAccess, true),
   adminDetail: detail(adminAccess),
   list: list(false),
   adminList: list(true),
   cancel: cancel(customerAccess),
   guestCancel: cancel(guestAccess),
+  guestCancelReceipt: cancel(guestAccess),
   transition: catchAsync(async (req, res) => {
     respond(
       res,

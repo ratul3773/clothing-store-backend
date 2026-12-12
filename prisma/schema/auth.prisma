@@ -25,6 +25,7 @@ model User {
   ordersCreated        Order[]        @relation("OrderCreatedBy")
   orderHistory         OrderHistory[] @relation("OrderHistoryActor")
   reviewsReplied        Review[]       @relation("ReviewReplyAuthor")
+  notifications        Notification[]
 
   @@unique([email])
   @@unique([phone])

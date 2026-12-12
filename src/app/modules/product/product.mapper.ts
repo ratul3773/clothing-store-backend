@@ -214,7 +214,13 @@ const mapPublicImages = (images: Image[]) =>
     );
 
 const publicColors = (product: ProductWithRelations) => {
+  const activeColorIds = new Set(
+    product.variants
+      .filter((variant) => variant.isActive)
+      .map((variant) => variant.colorId),
+  );
   return product.colors
+    .filter((color) => activeColorIds.has(color.id))
     .map((color) => ({
       id: color.id,
       name: color.name,

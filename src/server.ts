@@ -3,10 +3,12 @@ import { startGuestCartCleanup } from "./app/modules/cart/cart.cleanup";
 import { startGuestWishlistCleanup } from "./app/modules/wishlist/wishlist.cleanup";
 import { startOrderCleanup } from "./app/modules/order/order.cleanup";
 import { startReviewCleanup } from "./app/modules/review/review.cleanup";
+import { startLowStockJob } from "./jobs/lowStock.job";
 const stopGuestCartCleanup = startGuestCartCleanup();
 const stopGuestWishlistCleanup = startGuestWishlistCleanup();
 const stopOrderCleanup = startOrderCleanup();
 const stopReviewCleanup = startReviewCleanup();
+const stopLowStockJob = startLowStockJob();
 
 const port = Number(process.env.PORT ?? 5000);
 
@@ -19,6 +21,7 @@ function shutdown(signal: string) {
   stopGuestWishlistCleanup();
   stopOrderCleanup();
   stopReviewCleanup();
+  stopLowStockJob();
   console.log(`${signal} received. Shutting down server...`);
 
   server.close((error) => {
